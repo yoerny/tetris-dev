@@ -1,0 +1,100 @@
+name: Claude Issue Triage
+
+on:
+  issues:
+    types: [opened, edited]
+
+# Evita que dos ediciones seguidas del mismo issue corran a la vez
+concurrency:
+  group: issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    # No re-analizar cuando el editor es un bot (p. ej. el propio Claude)
+    if: github.event.issue.pull_request == null && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Triage con Claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: '--allowed-tools "Bash(gh issue view:*),Bash(gh issue edit:*),Bash(gh issue comment:*),Bash(gh label list:*),Bash(gh label create:*),Bash(gh api:*),Read,Grep,Glob"'
+          prompt: |
+            Eres el responsable de triage de issues del repositorio ${{ github.repository }}.
+            Analiza el issue #${{ github.event.issue.number }} y déjalo listo para que
+            otro agente pueda implementar la solución después.
+
+            Contexto del proyecto: Tetris en JavaScript vanilla, tres archivos
+            (index.html, style.css, game.js). Sin dependencias, sin build, sin tests.
+            El texto de cara al usuario está en español. Lee CLAUDE.md para entender
+            la arquitectura antes de diagnosticar.
+
+            PASOS:
+
+            1. Lee el issue:
+               `gh issue view ${{ github.event.issue.number }} --json number,title,body,labels,comments`
+
+            2. Consulta las etiquetas disponibles: `gh label list --limit 100`
+
+            3. Explora el código relevante (Read/Grep/Glob) para verificar de verdad
+               qué está pasando. No especules: cita archivo y línea.
+
+            4. Asigna etiquetas con
+               `gh issue edit ${{ github.event.issue.number }} --add-label "a,b"`.
+               - Usa SOLO etiquetas que ya existan en la lista del paso 2.
+               - Si hace falta una etiqueta que no existe y es claramente útil, créala con
+                 `gh label create` (nombre en inglés, descripción en español) y luego asígnala.
+               - Asigna entre 1 y 4 etiquetas: al menos una de tipo
+                 (bug / enhancement / question / documentation) y, si aplica, una de área
+                 (gameplay, rendering, ui, controls, performance) y una de prioridad.
+               - No quites etiquetas puestas por humanos.
+
+            5. Publica el diagnóstico como comentario con
+               `gh issue comment ${{ github.event.issue.number }} --body "..."`.
+               Si el issue fue editado y ya existe un comentario tuyo de diagnóstico
+               (empieza con "## 🔍 Diagnóstico automático"), actualízalo en vez de duplicar:
+               busca su id en los comentarios y usa
+               `gh api -X PATCH repos/${{ github.repository }}/issues/comments/<id> -f body='...'`.
+
+            FORMATO DEL COMENTARIO (en español, markdown):
+
+            ## 🔍 Diagnóstico automático
+
+            **Tipo:** bug | mejora | duda | documentación
+            **Severidad:** baja | media | alta
+            **Confianza:** baja | media | alta
+
+            ### Resumen
+            Una o dos frases sobre qué se pide o qué falla.
+
+            ### Causa raíz / análisis técnico
+            Qué ocurre en el código y por qué, con referencias `archivo.js:línea`.
+            Si no hay información suficiente, dilo explícitamente y lista qué falta.
+
+            ### Archivos afectados
+            - `archivo` — qué habría que tocar ahí
+
+            ### Enfoque propuesto
+            Pasos concretos de implementación (sin escribir el código completo).
+
+            ### Riesgos y puntos de acoplamiento
+            Qué se puede romper (ver los "Key coupling points" de CLAUDE.md).
+
+            ### Cómo verificar
+            Pasos manuales para comprobar la solución en el navegador.
+
+            REGLAS:
+            - No modifiques código ni abras PRs. Solo etiquetas y comentario.
+            - Si el issue es demasiado vago, etiqueta como `question`/`needs-info` y
+              pide en el comentario exactamente los datos que faltan.
