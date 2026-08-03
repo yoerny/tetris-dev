@@ -13,6 +13,11 @@ const COLORS = [
   '#e57373', // Z - red
   '#90caf9', // J - pale blue
   '#ffb74d', // L - orange
+  '#f06292', // + (pentominó) - rosa
+  '#4db6ac', // U (pentominó) - turquesa
+  '#dce775', // Y (pentominó) - lima
+  '#eceff1', // single 1x1 (recompensa) - blanco
+  '#8d6e63', // 3x3 hueca (reto) - marrón
 ];
 
 const PIECES = [
@@ -24,9 +29,22 @@ const PIECES = [
   [[5,5,0],[0,5,5],[0,0,0]],                  // Z
   [[6,0,0],[6,6,6],[0,0,0]],                  // J
   [[0,0,7],[7,7,7],[0,0,0]],                  // L
+  [[0,8,0],[8,8,8],[0,8,0]],                  // + (pentominó)
+  [[9,0,9],[9,9,9],[0,0,0]],                  // U (pentominó)
+  [[0,10,0,0],[10,10,0,0],[0,10,0,0],[0,10,0,0]], // Y (pentominó)
+  [[11]],                                      // single 1x1 (recompensa)
+  [[12,12,12],[12,0,12],[12,12,12]],          // 3x3 hueca (reto)
 ];
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
+
+// Piezas no estándar
+const PENTO_TYPES = [8, 9, 10];   // +, U, Y
+const SINGLE_TYPE = 11;           // recompensa tras un Tetris
+const HOLLOW_TYPE = 12;           // reto
+const PENTO_CHANCE = 0.12;        // probabilidad de pentominó
+const HOLLOW_CHANCE = 0.04;       // probabilidad de la 3x3 hueca
+const HOLLOW_MIN_LEVEL = 3;       // la 3x3 hueca no aparece antes de este nivel
 
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
@@ -44,13 +62,24 @@ const themeToggleBtn = document.getElementById('theme-toggle');
 const GRID_COLORS = { dark: '#22222e', light: '#d0d0da' };
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
+// cola de piezas forzadas (recompensas); tiene prioridad sobre el azar
+let pending;
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
 }
 
+function randomType() {
+  if (pending.length) return pending.shift();
+  const roll = Math.random();
+  if (level >= HOLLOW_MIN_LEVEL && roll < HOLLOW_CHANCE) return HOLLOW_TYPE;
+  if (roll < HOLLOW_CHANCE + PENTO_CHANCE)
+    return PENTO_TYPES[Math.floor(Math.random() * PENTO_TYPES.length)];
+  return Math.floor(Math.random() * 7) + 1;
+}
+
 function randomPiece() {
-  const type = Math.floor(Math.random() * 7) + 1;
+  const type = randomType();
   const shape = PIECES[type].map(row => [...row]);
   return { type, shape, x: Math.floor(COLS / 2) - Math.floor(shape[0].length / 2), y: 0 };
 }
@@ -107,6 +136,8 @@ function clearLines() {
     }
   }
   if (cleared) {
+    // recompensa por Tetris: la siguiente pieza es un single 1x1
+    if (cleared === 4) pending.push(SINGLE_TYPE);
     lines += cleared;
     score += (LINE_SCORES[cleared] || 0) * level;
     level = Math.floor(lines / 10) + 1;
@@ -275,6 +306,7 @@ function init() {
   dropInterval = 1000;
   dropAccum = 0;
   lastTime = performance.now();
+  pending = [];
   next = randomPiece();
   spawn();
   updateHUD();
