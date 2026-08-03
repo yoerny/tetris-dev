@@ -244,6 +244,7 @@ function togglePause() {
 }
 
 function loop(ts) {
+  if (paused || gameOver) return;
   const dt = ts - lastTime;
   lastTime = ts;
   dropAccum += dt;
@@ -253,6 +254,11 @@ function loop(ts) {
       current.y++;
     } else {
       lockPiece();
+      // lockPiece -> spawn puede terminar la partida: no reagendar el bucle
+      if (gameOver) {
+        draw();
+        return;
+      }
     }
   }
   draw();
